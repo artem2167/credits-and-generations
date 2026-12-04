@@ -11,6 +11,14 @@
 docker compose up --build
 ```
 
+Проверить весь бизнес-сценарий одной командой (нужен только Python 3, без зависимостей; работает в bash и PowerShell):
+
+```bash
+python scripts/demo.py
+```
+
+Скрипт проходит пополнение, повтор платежа, 422, две генерации, 402, `ok:true`, `ok:false` с возвратом, повтор `complete`, 409, 404 и печатает `OK`/`FAIL` по каждому шагу с итоговым балансом и историей. Каждый запуск — новый пользователь, код возврата 0 при успехе. Вручную — через Swagger.
+
 Swagger: http://localhost:8000/docs . PostgreSQL не публикуется на хост; HTTP привязан к localhost. Сервис `init` создаёт схему перед запуском API. Данные сохраняются в Docker volume. Для удаления тестовых локальных данных: `docker compose down -v` (необратимо).
 
 ## Тесты
@@ -44,6 +52,8 @@ docker compose --profile test run --rm tests
 
 ### Пример
 
+Команды для bash (Linux, macOS, Git Bash). В Windows PowerShell `curl` — это другой командлет, проще запустить `python scripts/demo.py`.
+
 ```bash
 curl -s -X POST http://localhost:8000/topup -H 'Content-Type: application/json' \
   -d '{"user_id":"u1","payment_id":"p1","amount":20}'
@@ -76,7 +86,8 @@ curl -s 'http://localhost:8000/balance?user_id=u1'
 app/db.py          таблицы, constraints, движок, инициализация
 app/schemas.py     входные и выходные контракты
 app/service.py     бизнес-логика и границы транзакций
-app/main.py        HTTP, lifecycle и обработка ошибок
+app/main.py        HTTP, lifecycle, фоновое истечение pending, обработка ошибок
+scripts/demo.py    бизнес-сценарий против запущенного API (stdlib)
 tests/             валидация, PostgreSQL-интеграция, конкуренция, fault injection
 compose.yaml       локальный запуск и тесты
 .github/workflows/tests.yml  CI с PostgreSQL 16
