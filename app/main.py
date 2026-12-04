@@ -1,13 +1,9 @@
-from contextlib import asynccontextmanager, suppress
-from datetime import timedelta
+from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
-import asyncio
 import logging
-import os
 
 from fastapi import Depends, FastAPI, Header, Request
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy.engine import Engine
@@ -19,32 +15,14 @@ from app.service import CreditsService, DomainError
 log = logging.getLogger(__name__)
 
 
-async def expire_loop(svc: CreditsService, every: float, pending_timeout: timedelta):
-    """If the provider never answers, the credits must not stay frozen forever."""
-    while True:
-        await asyncio.sleep(every)
-        try:
-            expired = await run_in_threadpool(svc.expire_pending, pending_timeout)
-            if expired:
-                log.info('expired %d stale pending generations', expired)
-        except Exception:
-            log.exception('expiring stale generations failed; will retry')
-
-
-def create_app(engine: Engine | None = None, expire_every: float | None = None,
-               pending_timeout: timedelta = timedelta(hours=1)) -> FastAPI:
+def create_app(engine: Engine | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         active_engine = engine if engine is not None else make_engine()
         app.state.service = CreditsService(active_engine)
-        expirer = asyncio.create_task(expire_loop(app.state.service, expire_every, pending_timeout)) if expire_every else None
         try:
             yield
         finally:
-            if expirer is not None:
-                expirer.cancel()
-                with suppress(asyncio.CancelledError):
-                    await expirer
             if engine is None:
                 active_engine.dispose()
 
@@ -101,7 +79,4 @@ def create_app(engine: Engine | None = None, expire_every: float | None = None,
     return app
 
 
-app = create_app(
-    expire_every=float(os.getenv('EXPIRE_EVERY_SECONDS', '60')),
-    pending_timeout=timedelta(seconds=int(os.getenv('PENDING_TIMEOUT_SECONDS', '3600'))),
-)
+app = create_app()

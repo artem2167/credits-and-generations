@@ -15,7 +15,7 @@ def pg():
     url = os.getenv('TEST_DATABASE_URL')
     if not url:
         # Fail, never skip: a green run without PostgreSQL would prove nothing about races.
-        pytest.fail('TEST_DATABASE_URL is not set. Run `docker compose --profile test run --rm tests`, '
+        pytest.fail('TEST_DATABASE_URL is not set. Run `docker compose --profile test run --build --rm tests`, '
                     'or deselect DB tests explicitly with -m "not postgres".')
     parsed = make_url(url)
     assert parsed.drivername == 'postgresql+psycopg', 'Use real PostgreSQL with psycopg (never SQLite)'

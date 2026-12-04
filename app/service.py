@@ -1,4 +1,3 @@
-from datetime import timedelta
 from uuid import UUID, uuid4
 from sqlalchemy import insert, select, update, func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -70,28 +69,6 @@ class CreditsService:
                 conn.execute(insert(operations).values(user_id=current['user_id'], kind='refund', amount=current['cost'], generation_id=generation_id))
             result = conn.execute(update(generations).where(generations.c.id == generation_id).values(status=target, completed_at=func.now()).returning(*generations.c)).mappings().one()
             return dict(result)
-
-    def expire_pending(self, older_than: timedelta, limit: int = 100) -> int:
-        """Fail generations stuck in pending longer than `older_than` and refund their credits.
-
-        Each one goes through complete(ok=False) in its own transaction, so it gets the same
-        row lock and the same refund-once guarantee. If the provider finishes the task at the
-        same moment, the first committed result wins and the other side gets 409.
-        """
-        with self.engine.connect() as conn:
-            stale = conn.execute(
-                select(generations.c.id)
-                .where(generations.c.status == 'pending', generations.c.created_at < func.now() - older_than)
-                .order_by(generations.c.created_at).limit(limit)
-            ).scalars().all()
-        expired = 0
-        for generation_id in stale:
-            try:
-                self.complete(generation_id, ok=False)
-                expired += 1
-            except DomainError:
-                pass  # 409: the provider completed it with ok=true in the meantime
-        return expired
 
     def balance(self, user_id: str):
         # One SQL statement = one MVCC snapshot, even under READ COMMITTED.

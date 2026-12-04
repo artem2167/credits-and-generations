@@ -5,10 +5,8 @@ from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import func, insert, select, text, update
 from app.db import accounts, generations, operations
-from app.main import create_app
 
 pytestmark = pytest.mark.postgres
 
@@ -137,6 +135,26 @@ def test_unknown_generation(pg):
     c, *_ = pg
     assert complete(c, uuid4(), True).status_code == 404
     assert complete(c, '123', True).status_code == 404
+
+
+def test_delayed_provider_result_completes_pending_generation(pg):
+    c, engine, *_ = pg
+    assert topup(c).status_code == 200
+    generation = create(c)
+    assert generation.status_code == 201
+    gid = generation.json()['id']
+    with engine.begin() as conn:
+        conn.execute(
+            update(generations).where(generations.c.id == gid)
+            .values(created_at=func.now() - timedelta(hours=2))
+        )
+
+    response = complete(c, gid, True)
+    assert response.status_code == 200
+    assert response.json()['status'] == 'done'
+    data = state(c)
+    assert data['balance'] == 0
+    assert [o['kind'] for o in data['operations']] == ['topup', 'debit']
 
 
 # --- Races, each forced to overlap inside PostgreSQL -----------------------------------------
@@ -280,69 +298,6 @@ def test_without_key_each_call_is_new(pg):
     assert a.status_code == b.status_code == 201
     assert a.json()['id'] != b.json()['id']
     assert state(c)['balance'] == 0
-
-
-# --- Provider never answers: stale pending generations expire with a refund -------------------
-
-HOUR = timedelta(hours=1)
-
-
-def age(engine, gid, by=timedelta(hours=2)):
-    with engine.begin() as conn:
-        conn.execute(update(generations).where(generations.c.id == gid).values(created_at=func.now() - by))
-
-
-def generation_status(engine, gid):
-    with engine.connect() as conn:
-        return conn.scalar(select(generations.c.status).where(generations.c.id == gid))
-
-
-def test_stale_pending_expires_with_refund(pg):
-    c, engine, *_ = pg
-    svc = c.app.state.service
-    assert topup(c, 20).status_code == 200
-    stale, fresh = create(c).json()['id'], create(c).json()['id']
-    age(engine, stale)
-    assert svc.expire_pending(HOUR) == 1
-    assert generation_status(engine, stale) == 'failed'
-    assert generation_status(engine, fresh) == 'pending'
-    assert state(c)['balance'] == 10
-    # A late provider answer: ok=true conflicts with the final result, ok=false changes nothing.
-    assert complete(c, stale, True).status_code == 409
-    assert complete(c, stale, False).status_code == 200
-    assert svc.expire_pending(HOUR) == 0
-    data = state(c)
-    assert data['balance'] == 10
-    assert sum(o['kind'] == 'refund' for o in data['operations']) == 1
-
-
-def test_expiry_races_with_provider_answer(pg):
-    c, engine, *_ = pg
-    svc = c.app.state.service
-    assert topup(c).status_code == 200
-    gid = create(c).json()['id']
-    age(engine, gid)
-    provider, expired = contended(pg, lock_generation(gid), [lambda: complete(c, gid, True), lambda: svc.expire_pending(HOUR)])
-    final = generation_status(engine, gid)
-    if provider.status_code == 200:  # provider committed first
-        assert (final, expired, state(c)['balance']) == ('done', 0, 0)
-    else:                            # expiry committed first, provider gets 409
-        assert provider.status_code == 409
-        assert (final, expired, state(c)['balance']) == ('failed', 1, 10)
-    assert sum(o['kind'] == 'refund' for o in state(c)['operations']) == (1 if final == 'failed' else 0)
-
-
-def test_expiry_loop_runs_in_background(pg):
-    _, engine, *_ = pg
-    app = create_app(engine, expire_every=0.05, pending_timeout=timedelta(0))
-    with TestClient(app) as c:
-        assert topup(c).status_code == 200
-        gid = create(c).json()['id']
-        deadline = monotonic() + 5
-        while generation_status(engine, gid) == 'pending' and monotonic() < deadline:
-            sleep(0.05)
-        assert generation_status(engine, gid) == 'failed'
-        assert state(c)['balance'] == 10
 
 
 # --- Atomicity: a failure in the middle rolls everything back ---------------------------------

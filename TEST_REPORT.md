@@ -1,11 +1,22 @@
 # Отчёт о тестировании
 
-Дата прогона: 03.12.2026. Среда: Windows 11, Docker 29.6.2, образ `postgres:16`, тесты в контейнере `python:3.12-slim` (FastAPI 0.128.2, SQLAlchemy 2.0.50, Psycopg 3.2.10, pytest 9.0.2).
+## Прогон после сверки с ТЗ 04.12.2026
+
+- Полный `python -m pytest -q` с `TEST_DATABASE_URL` на PostgreSQL 16.16 под Windows и Python 3.11.9 прошёл за 15,06 с. Результат — 46 тестов, 0 пропусков и одно предупреждение Starlette о deprecated API AnyIO. В набор вошли параллельное списание, повторное пополнение, повторный `complete` и откат при сбое.
+- Три теста автоматического истечения заменены тестом успешного `complete` для двухчасовой генерации. При отдельной проверке прежний код с ускоренным таймером вернул `409` и зачислил 10 кредитов обратно, обновлённый код ответил `200` со статусом `done` при балансе 0.
+- `python scripts/demo.py` прошёл все шаги через HTTP на Uvicorn с PostgreSQL.
+- `docker compose --profile test config --quiet` прошёл.
+- В Docker (Docker 29.6.2, `postgres:16`, `python:3.12-slim`): `docker compose --profile test run --build --rm tests` — **46 passed, 1 warning in 7.73s**, 0 пропусков. 9 тестов гонок (`-k "parallel or concurrent"`) прогнаны 5 раз подряд — 5 из 5 зелёные.
+- Чистый запуск на пустом томе (`docker compose up --build --wait` под отдельным именем проекта): PostgreSQL прошёл `initdb`, проверка готовности по TCP дождалась постоянного сервера, `init` завершился с кодом 0, `api` healthy через 6 с, `python scripts/demo.py` — все шаги зелёные.
+
+## Результаты предыдущей версии от 03.12.2026
+
+Среда — Windows 11, Docker 29.6.2, образ `postgres:16`, контейнер `python:3.12-slim` с FastAPI 0.128.2, SQLAlchemy 2.0.50, Psycopg 3.2.10 и pytest 9.0.2.
 
 ## 1. Полный набор на настоящем PostgreSQL
 
 ```bash
-docker compose --profile test run --rm tests
+docker compose --profile test run --build --rm tests
 ```
 
 ```text
@@ -28,7 +39,7 @@ docker compose --profile test run --rm tests
 | M2 | `complete` без `FOR UPDATE` на строке генерации | 2 теста падают (двойной возврат, конфликтующие `complete`) |
 | M3 | пополнение «проверить payment_id → вставить» без блокировки счёта и `ON CONFLICT` | 2 теста падают (одинаковый платёж, платёж двух пользователей) |
 | M5 | `create` без `FOR UPDATE` на счёте (остаётся только условный `UPDATE`) | тесты списания проходят — баланс в минус не уходит; падает `test_parallel_same_generation_key`: 5 из 6 запросов с одним `Idempotency-Key` получают 500 (unique violation) вместо повтора. Блокировка счёта нужна именно для идемпотентности |
-| M4 | истечение `pending` без перепроверки статуса под блокировкой | `test_expiry_races_with_provider_answer` падает 6 из 6 прогонов: провайдер получил 200 `done`, а итог — `failed` с возвратом |
+| M4 | истечение `pending` без перепроверки статуса под блокировкой | `test_expiry_races_with_provider_answer` падал 6 из 6 прогонов. Истечение и этот тест удалены 04.12.2026 при сверке с ТЗ, мутант к текущему коду не относится |
 
 До переделки тестов (параллельные запросы без принудительного пересечения) мутант M2 проходил **все** параллельные тесты: запросы успевали выполниться по очереди. Сейчас каждый тест гонки удерживает блокировку, пока все запросы не встанут в ожидание в PostgreSQL (`pg_stat_activity.wait_event_type = 'Lock'`).
 
