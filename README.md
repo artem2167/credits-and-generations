@@ -1,5 +1,7 @@
 # Credits & Generations
 
+[![tests](https://github.com/artem2167/credits-and-generations/actions/workflows/tests.yml/badge.svg)](https://github.com/artem2167/credits-and-generations/actions/workflows/tests.yml)
+
 Мини-сервис на Python 3.12, FastAPI, SQLAlchemy Core, Psycopg 3 и PostgreSQL 16.
 Внешних сервисов и очередей нет: провайдер имитируется HTTP-вызовом `complete`.
 

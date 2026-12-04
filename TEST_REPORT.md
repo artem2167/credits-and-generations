@@ -41,9 +41,8 @@ docker compose --profile test run --rm tests
 
 ## 4. Шаги CI-workflow локально
 
-Команды из `.github/workflows/tests.yml` (`pip install -r requirements-dev.txt`, `pytest -q`) выполнены в чистом контейнере `python:3.12-slim` (Python 3.12.15, зависимости ставились с нуля) против `postgres:16`: **48 passed, 1 warning in 9.54s**. Это проверяет сами команды, но не запуск на GitHub.
+Команды из `.github/workflows/tests.yml` (`pip install -r requirements-dev.txt`, `pytest -q`) выполнены в чистом контейнере `python:3.12-slim` (Python 3.12.15, зависимости ставились с нуля) против `postgres:16`: **48 passed, 1 warning in 9.54s**. На GitHub Actions (04.12.2026, ubuntu-latest, PostgreSQL 16 service): **48 passed, 1 warning in 7.52s** — [run 47316845668](https://github.com/artem2167/credits-and-generations/actions/runs/47316845668).
 
 ## 5. Что не проверялось
 
-- Запуск на GitHub Actions: репозиторий не опубликован.
 - Нагрузка, обрыв сети/процесса посреди COMMIT, работа нескольких процессов API.
